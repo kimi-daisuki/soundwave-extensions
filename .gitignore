@@ -2,3 +2,4 @@
 node_modules/
 dist-repo/
 .tmp/
+scripts/dev-signing-key.json

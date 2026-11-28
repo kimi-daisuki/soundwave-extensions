@@ -1,0 +1,42 @@
+name: Publish extension repository
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Run extension tests
+        run: node --test tests/*.test.mjs
+      - name: Build and sign extension repository
+        run: node scripts/build-repo.mjs
+        env:
+          # Provide a PKCS#8 PEM or base64 DER Ed25519 key in repository secrets.
+          # When unset (local development), build-repo.mjs falls back to scripts/dev-signing-key.json.
+          SOUNDWAVE_REPO_SIGNING_KEY: ${{ secrets.SOUNDWAVE_REPO_SIGNING_KEY }}
+          SOUNDWAVE_REPO_KEY_ID: ${{ vars.SOUNDWAVE_REPO_KEY_ID || 'community-release' }}
+      - name: Verify build outputs
+        run: |
+          test -s dist-repo/repo.json
+          test -s dist-repo/index.min.json
+          test -s dist-repo/index.min.json.sig
+      - name: Deploy repository branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: repo
+          publish_dir: ./dist-repo
+          force_orphan: true

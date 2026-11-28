@@ -1,0 +1,53 @@
+{
+  "abi": "soundwave.media.v1",
+  "abiRevision": 1,
+  "id": "org.soundwave.ext.ytmusic",
+  "name": "YouTube Music",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "minHostVersion": "1.0.0",
+  "author": "Soundwave Community",
+  "homepage": "https://github.com/soundwave-community/extensions",
+  "license": "MIT",
+  "description": "Browse, search, organize playlists, and stream audio and music videos from YouTube Music.",
+  "languages": ["en"],
+  "contentRating": "general",
+  "icon": "icon.png",
+  "runtime": { "engine": "js", "language": "es2023", "entry": "main.js" },
+  "permissions": {
+    "network": {
+      "hosts": [
+        "music.youtube.com",
+        "www.youtube.com",
+        "youtubei.googleapis.com",
+        "*.googlevideo.com",
+        "*.ytimg.com",
+        "*.googleusercontent.com",
+        "accounts.google.com",
+        "lrclib.net"
+      ],
+      "userHosts": false,
+      "allowUserApprovedCertificates": false,
+      "localNetwork": false
+    },
+    "secrets": true,
+    "webAuth": {
+      "hosts": [
+        "accounts.google.com",
+        "*.youtube.com",
+        "music.youtube.com",
+        "*.google.com"
+      ]
+    },
+    "bridge": { "query": false }
+  },
+  "limits": { "heapBytes": 16777216 },
+  "urlHandlers": [
+    { "pattern": "https://music.youtube.com/watch?v={id}", "kind": "track" },
+    { "pattern": "https://music.youtube.com/browse/{id}", "kind": "album" },
+    { "pattern": "https://music.youtube.com/playlist?list={id}", "kind": "playlist" },
+    { "pattern": "https://www.youtube.com/watch?v={id}", "kind": "track" },
+    { "pattern": "https://youtu.be/{id}", "kind": "track" }
+  ],
+  "watch": { "supported": true }
+}
