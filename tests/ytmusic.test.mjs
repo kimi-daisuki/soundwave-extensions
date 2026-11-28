@@ -489,3 +489,42 @@ test("YouTube Music AutoMix, search suggestions, likes, and playback tracking wo
   assert.equal(pingUrl.searchParams.get("c"), "WEB_REMIX");
   assert.equal(pingUrl.searchParams.get("cpn").length, 16);
 });
+
+test("YouTube Music offers video only for music videos, not songs over still art", async () => {
+  const formats = (id) => ({
+    adaptiveFormats: [
+      { itag: 140, url: `https://rr1.googlevideo.com/videoplayback?itag=140&id=${id}`, mimeType: "audio/mp4; codecs=\"mp4a.40.2\"", averageBitrate: 129000, audioSampleRate: "44100", audioChannels: 2 }
+    ],
+    formats: [
+      { itag: 18, url: `https://rr1.googlevideo.com/videoplayback?itag=18&id=${id}`, mimeType: "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", width: 640, height: 360, fps: 30, averageBitrate: 700000 }
+    ],
+    hlsManifestUrl: `https://manifest.googlevideo.com/api/manifest/hls_variant/id/${id}/index.m3u8`
+  });
+  const types = { song_atv: "MUSIC_VIDEO_TYPE_ATV", clip_omv: "MUSIC_VIDEO_TYPE_OMV" };
+  const host = fixtureHost(async (r) => {
+    const body = JSON.parse(r.body);
+    if (!body.videoId) return okJson({});
+    const musicVideoType = types[body.videoId];
+    return okJson({
+      playabilityStatus: { status: "OK" },
+      videoDetails: { videoId: body.videoId, title: body.videoId, author: "Artist", lengthSeconds: "200", ...(musicVideoType ? { musicVideoType } : {}) },
+      streamingData: { expiresInSeconds: "21600", ...formats(body.videoId) }
+    });
+  }, { mode: "guest", visitorData: "CgtVis1234567890" });
+  const api = await loadExtension("ytmusic", host);
+
+  const song = await api.resolveMedia({ trackId: "song_atv", preferredKind: "video" });
+  assert.deepEqual(song.videoStreams, []);
+  assert.equal(song.hlsKind, "audio");
+  assert.equal(song.audioStreams.length, 1);
+  assert.deepEqual(song.track.availableKinds, ["audio"]);
+
+  const clip = await api.resolveMedia({ trackId: "clip_omv", preferredKind: "video" });
+  assert.deepEqual(clip.videoStreams.map((s) => s.id), ["itag-18"]);
+  assert.equal(clip.hlsKind, "video");
+  assert.deepEqual(clip.track.availableKinds, ["audio", "video"]);
+
+  // Plain YouTube uploads carry no musicVideoType and are real videos.
+  const upload = await api.resolveMedia({ trackId: "plain_upload", preferredKind: "video" });
+  assert.deepEqual(upload.track.availableKinds, ["audio", "video"]);
+});

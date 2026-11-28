@@ -146,6 +146,27 @@ const YTM_PROFILES = {
 const YTM_LINKED_ORDER = ["VISIONOS", "ANDROID", "ANDROID_MUSIC", "TVHTML5", "WEB_REMIX", "ANDROID_VR", "IOS"];
 const YTM_GUEST_ORDER = ["VISIONOS", "ANDROID", "ANDROID_VR", "IOS"];
 
+
+// YouTube Music tags every watchable item with a musicVideoType. Only music videos (OMV)
+// and user uploads (UGC) have real footage; songs (ATV) are audio over still album art,
+// and podcast episodes are audio. Unknown types stay audio-only until resolveMedia reads
+// videoDetails and reports the real type.
+const YTM_REAL_VIDEO_TYPES = new Set(["MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC"]);
+function ytMusicVideoType(watch) {
+  return watch?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType || null;
+}
+function ytHasRealVideo(type) {
+  return YTM_REAL_VIDEO_TYPES.has(type);
+}
+function ytKinds(type) {
+  return ytHasRealVideo(type) ? ["audio", "video"] : ["audio"];
+}
+// videoDetails.musicVideoType is absent for plain YouTube uploads, which are real videos.
+function ytVideoDetailsKinds(videoDetails) {
+  const type = videoDetails?.musicVideoType || null;
+  return !type || ytHasRealVideo(type) ? ["audio", "video"] : ["audio"];
+}
+
 function ytNowMs() {
   return typeof host.time?.now === "function" ? host.time.now() : Date.now();
 }
@@ -587,8 +608,7 @@ function ytParseListItem(renderer, fallbackAlbum = null) {
 
   if (videoId) {
     const durationMs = ytParseDurationMs(fixedText) ?? meta1.durationMs ?? meta2.durationMs;
-    const isVideo = watch?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType === "MUSIC_VIDEO_TYPE_OMV" ||
-      watch?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType === "MUSIC_VIDEO_TYPE_UGC";
+    const isVideo = ytHasRealVideo(ytMusicVideoType(watch));
     const track = {
       id: String(videoId),
       title: title || "Untitled",
@@ -598,7 +618,7 @@ function ytParseListItem(renderer, fallbackAlbum = null) {
       year: meta1.year || meta2.year || undefined,
       explicit,
       artwork: artwork ? { ...artwork, aspect: isVideo ? "wide" : "square" } : undefined,
-      availableKinds: ["audio", "video"],
+      availableKinds: isVideo ? ["audio", "video"] : ["audio"],
       playable: true,
       lyricsHint: "unknown",
       opaque: setVideoId ? { setVideoId } : undefined
@@ -670,7 +690,7 @@ function ytParseTwoRowItem(renderer) {
         durationMs: meta.durationMs,
         explicit: false,
         artwork,
-        availableKinds: ["audio", "video"],
+        availableKinds: ytKinds(ytMusicVideoType(watch)),
         playable: true,
         lyricsHint: "unknown"
       }
@@ -828,7 +848,7 @@ function ytParsePanelTrack(renderer) {
     durationMs: ytParseDurationMs(ytRunsText(renderer.lengthText)) ?? meta.durationMs,
     explicit: Boolean((renderer.badges || []).some((b) => b?.musicInlineBadgeRenderer?.icon?.iconType === "MUSIC_EXPLICIT_BADGE")),
     artwork: ytThumbnails(renderer.thumbnail),
-    availableKinds: ["audio", "video"],
+    availableKinds: ytKinds(ytMusicVideoType(renderer?.navigationEndpoint?.watchEndpoint)),
     playable: true,
     lyricsHint: "unknown"
   };
@@ -1078,7 +1098,7 @@ function ytTrackFromVideoDetails(videoDetails, fallbackId) {
     durationMs: durationSec != null ? Math.round(durationSec * 1000) : null,
     explicit: false,
     artwork: ytThumbnails(videoDetails.thumbnail),
-    availableKinds: ["audio", "video"],
+    availableKinds: ytVideoDetailsKinds(videoDetails),
     playable: true,
     lyricsHint: "unknown"
   };
@@ -1686,7 +1706,7 @@ export default {
             durationMs: meta.durationMs,
             explicit: false,
             artwork,
-            availableKinds: ["audio", "video"],
+            availableKinds: ytKinds(ytMusicVideoType(watch)),
             playable: true,
             lyricsHint: "unknown"
           }
@@ -1921,10 +1941,12 @@ export default {
         }
 
         const streamingData = player?.streamingData;
+        // Songs (ATV) carry a "video" of still album art; offer them as audio only.
+        const realVideo = ytVideoDetailsKinds(player?.videoDetails).includes("video");
         const audioStreams = ytExtractAudioStreams(streamingData, ctx, quality);
-        const videoStreams = ytExtractVideoStreams(streamingData, ctx, quality);
+        const videoStreams = realVideo ? ytExtractVideoStreams(streamingData, ctx, quality) : [];
         const hlsManifestUrl = allowHls && streamingData?.hlsManifestUrl ? String(streamingData.hlsManifestUrl) : null;
-        const hlsKind = hlsManifestUrl ? "video" : null;
+        const hlsKind = hlsManifestUrl ? (realVideo ? "video" : "audio") : null;
 
         if (!audioStreams.length && !videoStreams.length && !hlsManifestUrl) {
           recordError({ rank: 0, code: "CONTENT_UNAVAILABLE", message: "No compatible streams found.", reason: "not_streamable" });
@@ -1964,7 +1986,7 @@ export default {
         };
 
         // If video was preferred and this profile has audio only, keep it as fallback and check next profile for video/HLS.
-        if (preferredKind === "video" && !videoStreams.length && !hlsManifestUrl) {
+        if (realVideo && preferredKind === "video" && !videoStreams.length && !hlsManifestUrl) {
           if (!fallbackResult) fallbackResult = resolved;
           break;
         }
