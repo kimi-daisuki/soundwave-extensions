@@ -1,6 +1,6 @@
 const YTM_MANIFEST = {
   id: "org.soundwave.ext.ytmusic",
-  version: "1.0.2",
+  version: "1.0.3",
   abi: "soundwave.media.v1",
   abiRevision: 1
 };
@@ -382,8 +382,8 @@ function ytAuthSpec() {
       },
       {
         id: "guest",
-        label: "Browse as guest",
-        description: "Explore charts, home recommendations, and search without signing in.",
+        label: "Listen without an account",
+        description: "Stream, search, and explore without signing in. Liked songs and playlists are kept on this device.",
         icon: "person",
         entryStepId: "guest",
         steps: [
@@ -391,7 +391,7 @@ function ytAuthSpec() {
             id: "guest",
             type: "guest",
             title: "Continue without an account",
-            description: "Library management and liked songs require signing in."
+            description: "Music streams without signing in. Your liked songs and playlists are saved on this device; sign in any time to use your account library."
           }
         ]
       }
