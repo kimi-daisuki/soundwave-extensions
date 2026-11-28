@@ -1,6 +1,6 @@
 const YTM_MANIFEST = {
   id: "org.soundwave.ext.ytmusic",
-  version: "1.0.0",
+  version: "1.0.2",
   abi: "soundwave.media.v1",
   abiRevision: 1
 };
