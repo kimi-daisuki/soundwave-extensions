@@ -282,13 +282,13 @@ test("Spotify extracts normalized ISRC, preview_url opaque, and handles playlist
           },
         };
       }
-      if (url.pathname === "/v1/playlists/pl_9/tracks" && req.method === "POST") {
+      if (url.pathname === "/v1/playlists/pl_9/items" && req.method === "POST") {
         return { status: 201, body: { snapshot_id: "snap-2" } };
       }
-      if (url.pathname === "/v1/playlists/pl_9/tracks" && req.method === "PUT") {
+      if (url.pathname === "/v1/playlists/pl_9/items" && req.method === "PUT") {
         return { status: 200, body: { snapshot_id: "snap-3" } };
       }
-      if (url.pathname === "/v1/playlists/pl_9/tracks" && req.method === "DELETE") {
+      if (url.pathname === "/v1/playlists/pl_9/items" && req.method === "DELETE") {
         return { status: 200, body: { snapshot_id: "snap-4" } };
       }
       if (url.pathname === "/v1/playlists/pl_9" && req.method === "PUT") {
@@ -346,7 +346,7 @@ test("Spotify extracts normalized ISRC, preview_url opaque, and handles playlist
   assert.equal(updated.playlist.name, "Renamed Mix");
   assert.equal(updated.playlist.revision, "snap-4");
 
-  const putMoves = requests.filter((r) => r.method === "PUT" && r.url.endsWith("/playlists/pl_9/tracks"));
+  const putMoves = requests.filter((r) => r.method === "PUT" && r.url.endsWith("/playlists/pl_9/items"));
   assert.equal(putMoves.length, 2);
   // Moving forward 0 -> 2 uses insert_before: 3
   assert.equal(putMoves[0].body.range_start, 0);
@@ -354,6 +354,11 @@ test("Spotify extracts normalized ISRC, preview_url opaque, and handles playlist
   // Moving backward 2 -> 0 uses insert_before: 0
   assert.equal(putMoves[1].body.range_start, 2);
   assert.equal(putMoves[1].body.insert_before, 0);
+
+  const del = requests.find((r) => r.method === "DELETE" && r.url.endsWith("/playlists/pl_9/items"));
+  assert.deepEqual(del.body.items, [{ uri: "spotify:track:tr_sp_1" }]);
+  assert.equal(del.body.tracks, undefined);
+  assert.ok(!requests.some((r) => r.url.includes("/tracks")), "legacy /tracks playlist endpoints must not be used");
 });
 
 test("Spotify resolveMedia returns bridgeRef when cross-extension bridge finds match >= 0.90", async () => {
@@ -481,5 +486,70 @@ test("Spotify resolveMedia falls back cleanly to 30s preview_url and CONTENT_UNA
       err.code === "CONTENT_UNAVAILABLE" &&
       typeof err.userMessage === "string" &&
       err.userMessage.includes("Cross-Extension Audio Bridge")
+  );
+});
+
+test("Spotify follows February 2026 Development Mode API rules", async () => {
+  const requests = [];
+  const host = createAbiHost(
+    async (req) => {
+      requests.push({ method: req.method, url: new URL(req.url), body: req.body ? JSON.parse(req.body) : null });
+      const url = new URL(req.url);
+      if (url.pathname === "/v1/search") {
+        assert.ok(Number(url.searchParams.get("limit")) <= 10, "search limit must be <= 10");
+        return { status: 200, body: { tracks: { items: [], next: null, total: 0 } } };
+      }
+      if (url.pathname === "/v1/me/library") return { status: 200, body: "" };
+      if (url.pathname === "/v1/playlists/not_mine") {
+        return { status: 200, body: { id: "not_mine", name: "Editorial", owner: { id: "spotify" }, public: true } };
+      }
+      if (url.pathname === "/v1/playlists/not_mine/items") {
+        return { status: 403, body: { error: { status: 403, message: "Forbidden" } } };
+      }
+      if (url.pathname === "/v1/artists/ar_1") return { status: 200, body: { id: "ar_1", name: "Synth Rider" } };
+      if (url.pathname === "/v1/artists/ar_1/albums") return { status: 200, body: { items: [] } };
+      return { status: 404, body: {} };
+    },
+    { secrets: { at_cid1: "tok-ok" }, storage: { clientId: "cid1", userId: "sp_user_42" } }
+  );
+  const api = await loadExtension("spotify", host);
+
+  await api.search({ query: "x", scope: "track", limit: 50 });
+  await api.getSongsByGenre({ genreId: "pop", page: { limit: 50 } });
+  assert.equal(requests[0].url.searchParams.get("market"), "from_token");
+
+  const fav = await api.setStarred({
+    items: [
+      { kind: "track", id: "t1" },
+      { kind: "album", id: "a1" },
+    ],
+    starred: true,
+  });
+  assert.equal(fav.applied.length, 2);
+  const lib = requests.find((r) => r.url.pathname === "/v1/me/library" && r.method === "PUT");
+  assert.equal(lib.url.searchParams.get("uris"), "spotify:track:t1,spotify:album:a1");
+
+  await api.deletePlaylist({ id: "pl_1" });
+  const unfollow = requests.find((r) => r.url.pathname === "/v1/me/library" && r.method === "DELETE");
+  assert.equal(unfollow.url.searchParams.get("uris"), "spotify:playlist:pl_1");
+
+  const pl = await api.getPlaylist({ id: "not_mine" });
+  assert.equal(pl.playlist.name, "Editorial");
+  assert.deepEqual(pl.entries, []);
+
+  await api.getArtist({ id: "ar_1" });
+  assert.ok(!requests.some((r) => r.url.pathname.includes("top-tracks")));
+  assert.ok(!requests.some((r) => /\/v1\/me\/(tracks|albums)$/.test(r.url.pathname) && r.method !== "GET"));
+});
+
+test("Spotify home feed surfaces permission errors with Spotify's message", async () => {
+  const host = createAbiHost(
+    async () => ({ status: 403, body: { error: { status: 403, message: "Check settings on developer.spotify.com/dashboard, the user may not be registered." } } }),
+    { secrets: { at_cid1: "tok-ok" }, storage: { clientId: "cid1", userId: "u" } }
+  );
+  const api = await loadExtension("spotify", host);
+  await assert.rejects(
+    () => api.getHomeFeed(),
+    (err) => err.code === "PERMISSION_DENIED" && err.message.includes("may not be registered") && /User Management/.test(err.userMessage)
   );
 });

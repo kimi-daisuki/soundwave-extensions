@@ -1,6 +1,6 @@
 const SP_MANIFEST = {
   id: "org.soundwave.ext.spotify",
-  version: "1.0.0",
+  version: "1.1.0",
   abi: "soundwave.media.v1",
   abiRevision: 1,
 };
@@ -20,6 +20,11 @@ const SP_SCOPES = [
 ].join(" ");
 
 const SP_BRIDGE_THRESHOLD = 0.90;
+// Development Mode limits (Spotify Web API, February 2026).
+const SP_SEARCH_LIMIT_MAX = 10;
+const SP_PLAYLIST_ITEMS_LIMIT_MAX = 50;
+const SP_LIBRARY_URIS_MAX = 40;
+const SP_REDIRECT_HINT = "app.farees.vela:/oauth/callback";
 const SP_NO_PREVIEW_MESSAGE =
   "No preview available; enable Cross-Extension Audio Bridge in Settings to play via another source.";
 
@@ -99,6 +104,19 @@ function spParseBody(res, responseType) {
   return {};
 }
 
+function spUpstreamMessage(res) {
+  let body = res.json !== undefined ? res.json : res.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return body.trim().slice(0, 200);
+    }
+  }
+  const msg = body?.error?.message || body?.error_description || (typeof body?.error === "string" ? body.error : "");
+  return swText(msg).slice(0, 200);
+}
+
 async function spFetchRaw(url, options = {}) {
   const method = options.method || "GET";
   const responseType = options.responseType || "json";
@@ -123,6 +141,7 @@ async function spFetchRaw(url, options = {}) {
     const res = await host.http.fetch(req);
     const status = res.status ?? res.statusCode ?? 200;
     lastStatus = status;
+    const upstream = status >= 400 ? spUpstreamMessage(res) : "";
 
     if (status >= 200 && status < 300) {
       return spParseBody(res, responseType);
@@ -134,7 +153,15 @@ async function spFetchRaw(url, options = {}) {
       spFail(options.authErrorCode || "AUTH_EXPIRED", "Spotify access token expired.", { status });
     }
     if (status === 403) {
-      spFail("PERMISSION_DENIED", "Spotify denied access to this resource.", { status });
+      spFail(
+        "PERMISSION_DENIED",
+        upstream ? `Spotify denied access: ${upstream}` : "Spotify denied access to this resource.",
+        { status },
+        {
+          userMessage:
+            "Spotify refused this request. Development-mode apps only work for the app owner (Spotify Premium) and up to 5 users added under User Management in the Spotify Developer Dashboard.",
+        }
+      );
     }
     if (status === 404) {
       spFail("NOT_FOUND", "The requested Spotify item was not found.", { status });
@@ -151,7 +178,11 @@ async function spFetchRaw(url, options = {}) {
         { retryAfterSec: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 30 }
       );
     }
-    spFail(status >= 500 ? "UPSTREAM_ERROR" : "INVALID_ARGUMENT", `Spotify HTTP ${status}`, { status });
+    spFail(
+      status >= 500 ? "UPSTREAM_ERROR" : "INVALID_ARGUMENT",
+      upstream ? `Spotify HTTP ${status}: ${upstream}` : `Spotify HTTP ${status}`,
+      { status }
+    );
   }
   spFail("UPSTREAM_ERROR", `Spotify server error (HTTP ${lastStatus})`, { status: lastStatus });
 }
@@ -182,7 +213,18 @@ async function spApi(path, options = {}) {
 }
 
 function spMarket() {
-  return swText(spStoreGet("market", "account"), "US");
+  // GET /v1/me no longer returns country for Development Mode apps; let Spotify use the token's country.
+  return swText(spStoreGet("marketCountry", "account"), "from_token");
+}
+
+function spClampLimit(value, fallback, max) {
+  return Math.max(1, Math.min(max, swNumber(value, fallback)));
+}
+
+function spChunks(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
 }
 
 function spArtwork(images, aspect = "square") {
@@ -325,7 +367,7 @@ function spAuthSpec() {
             clientIdOverride: {
               allowed: true,
               label: "Spotify Client ID",
-              help: "Enter your Spotify Developer application Client ID with redirect URI configured for the host app.",
+              help: `Create an app at developer.spotify.com/dashboard (Web API), add the redirect URI ${SP_REDIRECT_HINT}, then paste its Client ID here. The app owner needs Spotify Premium; add other listeners under User Management.`,
             },
           },
         ],
@@ -447,8 +489,9 @@ export default {
     const me = await spApi("/me");
     if (!me?.id) spFail("UPSTREAM_ERROR", "Spotify /v1/me did not return a user ID.");
     spStoreSet("userId", String(me.id), "account");
-    spStoreSet("market", swText(me.country, "US"), "account");
-    spStoreSet("product", swText(me.product, "free"), "account");
+    // country/product were removed from /v1/me for Development Mode apps (Feb 2026).
+    spStoreSet("marketCountry", swText(me.country) || null, "account");
+    spStoreSet("product", swText(me.product) || null, "account");
 
     return {
       status: "authenticated",
@@ -551,16 +594,23 @@ export default {
       },
       tracking: { scrobble: false, nowPlaying: false, reportPlayback: false, playQueueSync: "none" },
       bridge: { target: false },
-      limits: { pageSizeMax: 50 },
+      limits: { pageSizeMax: SP_PLAYLIST_ITEMS_LIMIT_MAX },
     };
   },
 
   async getHomeFeed() {
+    const errors = [];
+    const soft = (p) => p.catch((err) => {
+      errors.push(err);
+      return null;
+    });
     const [recent, topTracks, savedAlbums] = await Promise.all([
-      spApi("/me/player/recently-played", { query: { limit: 20 } }).catch(() => null),
-      spApi("/me/top/tracks", { query: { limit: 20, time_range: "short_term" } }).catch(() => null),
-      spApi("/me/albums", { query: { limit: 20, market: spMarket() } }).catch(() => null),
+      soft(spApi("/me/player/recently-played", { query: { limit: 20 } })),
+      soft(spApi("/me/top/tracks", { query: { limit: 20, time_range: "short_term" } })),
+      soft(spApi("/me/albums", { query: { limit: 20, market: spMarket() } })),
     ]);
+    // Surface auth/permission problems instead of showing an empty home screen.
+    if (errors.length === 3) throw errors[0];
 
     const sections = [];
     const recentItems = (recent?.items || []).map((i) => i?.track).filter((t) => t?.id);
@@ -632,21 +682,32 @@ export default {
 
   async getArtist({ id }) {
     const market = spMarket();
-    const [rawArtist, albumsRes, topRes] = await Promise.all([
+    const albumsPath = `/artists/${encodeURIComponent(id)}/albums`;
+    // album_group was removed (Feb 2026), so fetch own releases and appearances separately.
+    const [rawArtist, ownRes, appearsRes] = await Promise.all([
       spApi(`/artists/${encodeURIComponent(id)}`),
-      spApi(`/artists/${encodeURIComponent(id)}/albums`, {
-        query: { include_groups: "album,single,appears_on", market, limit: 50 },
-      }).catch(() => ({ items: [] })),
-      spApi(`/artists/${encodeURIComponent(id)}/top-tracks`, { query: { market } }).catch(() => ({ tracks: [] })),
+      spApi(albumsPath, { query: { include_groups: "album,single", market, limit: 50 } }).catch(() => ({ items: [] })),
+      spApi(albumsPath, { query: { include_groups: "appears_on", market, limit: 20 } }).catch(() => ({ items: [] })),
     ]);
     if (!rawArtist?.id) spFail("NOT_FOUND", "Artist not found.");
-    const allAlbums = (albumsRes?.items || []).filter((a) => a?.id);
+    const own = (ownRes?.items || []).filter((a) => a?.id);
+    const appears = (appearsRes?.items || []).filter((a) => a?.id);
+    // GET /artists/{id}/top-tracks was removed (Feb 2026); approximate it with a scoped track search.
+    const artistName = swText(rawArtist.name).replace(/"/g, "");
+    const topRes = artistName
+      ? await spApi("/search", {
+          query: { q: `artist:"${artistName}"`, type: "track", market, limit: SP_SEARCH_LIMIT_MAX },
+        }).catch(() => null)
+      : null;
+    const topTracks = (topRes?.tracks?.items || [])
+      .filter((t) => t?.id && (t.artists || []).some((a) => a?.id === rawArtist.id))
+      .map((t) => spMapTrack(t));
     return {
       artist: spMapArtist(rawArtist),
-      albums: allAlbums.filter((a) => a.album_group === "album" || (!a.album_group && a.album_type === "album")).map(spMapAlbum),
-      singles: allAlbums.filter((a) => a.album_group === "single" || (!a.album_group && a.album_type === "single")).map(spMapAlbum),
-      appearsOn: allAlbums.filter((a) => a.album_group === "appears_on").map(spMapAlbum),
-      topTracks: (topRes?.tracks || []).filter((t) => t?.id).slice(0, 20).map((t) => spMapTrack(t)),
+      albums: own.filter((a) => spAlbumType(a.album_type) !== "single").map(spMapAlbum),
+      singles: own.filter((a) => spAlbumType(a.album_type) === "single").map(spMapAlbum),
+      appearsOn: appears.map(spMapAlbum),
+      topTracks,
       videos: [],
       related: [],
       sections: [],
@@ -696,7 +757,7 @@ export default {
 
   async getSongsByGenre({ genreId, page = {} } = {}) {
     const offset = swPageCursor(page.cursor);
-    const limit = Math.max(1, Math.min(50, swNumber(page.limit, 20)));
+    const limit = spClampLimit(page.limit, SP_SEARCH_LIMIT_MAX, SP_SEARCH_LIMIT_MAX);
     const data = await spApi("/search", {
       query: { q: `genre:"${genreId}"`, type: "track", market: spMarket(), limit, offset },
     });
@@ -715,14 +776,18 @@ export default {
     return spPage(items, offset, data?.total, Boolean(data?.next));
   },
 
-  async getPlaylist({ id, cursor = null, limit = 100 } = {}) {
+  async getPlaylist({ id, cursor = null, limit = SP_PLAYLIST_ITEMS_LIMIT_MAX } = {}) {
     const offset = swPageCursor(cursor);
-    const size = Math.max(1, Math.min(100, swNumber(limit, 100)));
+    const size = spClampLimit(limit, SP_PLAYLIST_ITEMS_LIMIT_MAX, SP_PLAYLIST_ITEMS_LIMIT_MAX);
     const myUserId = spStoreGet("userId", "account");
     const [meta, pageData] = await Promise.all([
       spApi(`/playlists/${encodeURIComponent(id)}`, { query: { market: spMarket() } }),
-      spApi(`/playlists/${encodeURIComponent(id)}/tracks`, {
-        query: { market: spMarket(), limit: size, offset },
+      // Spotify only returns items for playlists the user owns or collaborates on (Feb 2026).
+      spApi(`/playlists/${encodeURIComponent(id)}/items`, {
+        query: { market: spMarket(), limit: size, offset, additional_types: "track" },
+      }).catch((err) => {
+        if (err?.code === "PERMISSION_DENIED") return { items: [], next: null };
+        throw err;
       }),
     ]);
     if (!meta?.id) spFail("NOT_FOUND", "Playlist not found.");
@@ -730,8 +795,8 @@ export default {
     const seenCounts = new Map();
     const entries = [];
     for (let i = 0; i < rows.length; i++) {
-      const rawTrack = rows[i]?.track || rows[i]?.item;
-      if (!rawTrack?.id || rawTrack.is_local) continue;
+      const rawTrack = rows[i]?.item || rows[i]?.track;
+      if (!rawTrack?.id || rows[i]?.is_local || rawTrack.is_local || (rawTrack.type && rawTrack.type !== "track")) continue;
       const count = seenCounts.get(rawTrack.id) || 0;
       seenCounts.set(rawTrack.id, count + 1);
       entries.push({
@@ -756,7 +821,7 @@ export default {
     if (trackIds.length && created?.id) {
       for (let i = 0; i < trackIds.length; i += 100) {
         const uris = trackIds.slice(i, i + 100).map((tid) => `spotify:track:${tid}`);
-        await spApi(`/playlists/${encodeURIComponent(created.id)}/tracks`, {
+        await spApi(`/playlists/${encodeURIComponent(created.id)}/items`, {
           method: "POST",
           json: { uris },
         });
@@ -789,20 +854,20 @@ export default {
             payload.position = insertPos;
             insertPos += uris.length;
           }
-          const res = await spApi(`/playlists/${encodeURIComponent(id)}/tracks`, {
+          const res = await spApi(`/playlists/${encodeURIComponent(id)}/items`, {
             method: "POST",
             json: payload,
           });
           if (res?.snapshot_id) currentRevision = res.snapshot_id;
         }
       } else if (op.op === "remove" && op.entries?.length) {
-        const tracks = op.entries
+        const items = op.entries
           .filter((e) => e?.trackId)
           .map((e) => ({ uri: `spotify:track:${e.trackId}` }));
-        if (tracks.length) {
-          const payload = { tracks };
+        for (const chunk of spChunks(items, 100)) {
+          const payload = { items: chunk };
           if (currentRevision) payload.snapshot_id = currentRevision;
-          const res = await spApi(`/playlists/${encodeURIComponent(id)}/tracks`, {
+          const res = await spApi(`/playlists/${encodeURIComponent(id)}/items`, {
             method: "DELETE",
             json: payload,
           });
@@ -818,7 +883,7 @@ export default {
           range_length: 1,
         };
         if (currentRevision) payload.snapshot_id = currentRevision;
-        const res = await spApi(`/playlists/${encodeURIComponent(id)}/tracks`, {
+        const res = await spApi(`/playlists/${encodeURIComponent(id)}/items`, {
           method: "PUT",
           json: payload,
         });
@@ -833,8 +898,10 @@ export default {
   },
 
   async deletePlaylist({ id }) {
-    await spApi(`/playlists/${encodeURIComponent(id)}/followers`, {
+    // Playlist follower endpoints were replaced by the generic library endpoint (Feb 2026).
+    await spApi("/me/library", {
       method: "DELETE",
+      query: { uris: `spotify:playlist:${id}` },
       responseType: "none",
     });
     return {};
@@ -861,18 +928,19 @@ export default {
 
   async setStarred({ items = [], starred = true } = {}) {
     const method = starred ? "PUT" : "DELETE";
-    const trackItems = items.filter((i) => i.kind === "track");
-    const albumItems = items.filter((i) => i.kind === "album");
+    // PUT/DELETE /me/tracks and /me/albums were replaced by /me/library with URIs (Feb 2026).
+    const supported = items.filter((i) => i?.id && (i.kind === "track" || i.kind === "album"));
     const applied = [];
-    const failed = [];
+    const failed = items
+      .filter((i) => !supported.includes(i))
+      .map((item) => ({ ...item, error: { code: "UNSUPPORTED", message: "Only tracks and albums can be saved." } }));
 
     const runGroup = async (path, group) => {
-      for (let i = 0; i < group.length; i += 50) {
-        const chunk = group.slice(i, i + 50);
+      for (const chunk of spChunks(group, SP_LIBRARY_URIS_MAX)) {
         try {
           await spApi(path, {
             method,
-            json: { ids: chunk.map((c) => c.id) },
+            query: { uris: chunk.map((c) => `spotify:${c.kind}:${c.id}`).join(",") },
             responseType: "none",
           });
           applied.push(...chunk);
@@ -887,8 +955,7 @@ export default {
       }
     };
 
-    await runGroup("/me/tracks", trackItems);
-    await runGroup("/me/albums", albumItems);
+    await runGroup("/me/library", supported);
     return { applied, failed };
   },
 
@@ -896,7 +963,7 @@ export default {
     const offset = swPageCursor(cursor);
     const myUserId = spStoreGet("userId", "account");
     const types = scope === "all" ? "track,album,artist,playlist" : scope;
-    const size = Math.max(1, Math.min(50, swNumber(limit, 10)));
+    const size = spClampLimit(limit, SP_SEARCH_LIMIT_MAX, SP_SEARCH_LIMIT_MAX);
     const data = await spApi("/search", {
       query: { q: query, type: types, market: spMarket(), limit: size, offset },
     });
