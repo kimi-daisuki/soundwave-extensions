@@ -1,6 +1,6 @@
 const YTM_MANIFEST = {
   id: "org.soundwave.ext.ytmusic",
-  version: "1.0.3",
+  version: "1.0.4",
   abi: "soundwave.media.v1",
   abiRevision: 1
 };
@@ -1717,13 +1717,19 @@ export default {
       }
     }
 
-    const shelves = ytFindObjects(data, (o) => Boolean(o.musicShelfRenderer));
+    // Older layouts group results in titled musicShelfRenderer shelves; the current
+    // layout puts each result in its own untitled itemSectionRenderer.
+    const shelves = ytFindObjects(data, (o) => Boolean(o.musicShelfRenderer || o.itemSectionRenderer));
+    const seen = new Set();
     for (const holder of shelves) {
-      const shelf = holder.musicShelfRenderer;
+      const shelf = holder.musicShelfRenderer || holder.itemSectionRenderer;
       const shelfTitle = ytRunsText(shelf.title).toLowerCase();
       for (const item of shelf.contents || []) {
         const parsed = ytParseListItem(item.musicResponsiveListItemRenderer);
         if (!parsed) continue;
+        const key = `${parsed.type}:${parsed.track?.id || parsed.album?.id || parsed.artist?.id || parsed.playlist?.id || parsed.browse?.ref}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
         if (parsed.type === "track") {
           if (scope === "video" || shelfTitle.includes("video") || parsed.isVideo) {
             videos.push(parsed.track);

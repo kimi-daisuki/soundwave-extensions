@@ -528,3 +528,51 @@ test("YouTube Music offers video only for music videos, not songs over still art
   const upload = await api.resolveMedia({ trackId: "plain_upload", preferredKind: "video" });
   assert.deepEqual(upload.track.availableKinds, ["audio", "video"]);
 });
+
+test("YouTube Music search reads results from per-item itemSectionRenderer layout", async () => {
+  const item = (title, subtitle, extra) => ({
+    itemSectionRenderer: {
+      contents: [{
+        musicResponsiveListItemRenderer: {
+          flexColumns: [
+            { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: title }] } } },
+            { musicResponsiveListItemFlexColumnRenderer: { text: { runs: subtitle } } }
+          ],
+          ...extra
+        }
+      }]
+    }
+  });
+  const artistRun = { text: "Fleetwood Mac", navigationEndpoint: { browseEndpoint: { browseId: "UCfleetwood" } } };
+  const host = fixtureHost(async (r) => {
+    if (r.url.includes("/search?")) {
+      return okJson({
+        contents: {
+          tabbedSearchResultsRenderer: {
+            tabs: [{
+              tabRenderer: {
+                content: {
+                  sectionListRenderer: {
+                    contents: [
+                      item("Fleetwood Mac", [{ text: "Artist" }], { navigationEndpoint: { browseEndpoint: { browseId: "UCfleetwood" } } }),
+                      item("Rumours", [{ text: "Album" }, { text: " • " }, artistRun], { navigationEndpoint: { browseEndpoint: { browseId: "MPREb_rumours" } } }),
+                      item("Dreams", [{ text: "Song" }, { text: " • " }, artistRun], { playlistItemData: { videoId: "dreams01" } }),
+                      item("Dreams", [{ text: "Song" }, { text: " • " }, artistRun], { playlistItemData: { videoId: "dreams01" } })
+                    ]
+                  }
+                }
+              }
+            }]
+          }
+        }
+      });
+    }
+    return okJson({});
+  });
+  const api = await loadExtension("ytmusic", host);
+  const result = await api.search({ query: "Fleetwood Mac Dreams" });
+  assert.deepEqual(result.tracks.items.map((t) => t.id), ["dreams01"]);
+  assert.equal(result.tracks.items[0].artists[0].name, "Fleetwood Mac");
+  assert.deepEqual(result.albums.items.map((a) => a.id), ["MPREb_rumours"]);
+  assert.deepEqual(result.artists.items.map((a) => a.id), ["UCfleetwood"]);
+});
