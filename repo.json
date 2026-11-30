@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "abi": "soundwave.media.v1",
+  "id": "org.soundwave.community",
+  "name": "Soundwave Community Extensions",
+  "description": "Community-maintained media service adapters for soundwave.media.v1.",
+  "website": "https://github.com/soundwave-community/extensions",
+  "maintainer": {
+    "name": "Soundwave Community",
+    "contact": "https://github.com/soundwave-community/extensions/issues"
+  },
+  "index": "index.min.json",
+  "humanIndex": "index.json",
+  "signingKeys": [
+    {
+      "keyId": "community-release",
+      "alg": "ed25519",
+      "publicKey": "MCowBQYDK2VwAyEAFWIYmSFLNDbeJ7XhHwFmEhxaAOl/UuCJ4VUHpKrJE8k="
+    }
+  ],
+  "keyRotation": null,
+  "updatedAt": "2026-11-30T05:41:28.038Z"
+}

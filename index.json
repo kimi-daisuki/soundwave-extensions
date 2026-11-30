@@ -1,0 +1,237 @@
+[
+  {
+    "id": "org.soundwave.ext.jellyfin",
+    "name": "Jellyfin",
+    "description": "Browse, organize, and play music and music videos from a Jellyfin server.",
+    "author": "Soundwave Community",
+    "homepage": "https://github.com/soundwave-community/extensions",
+    "license": "MIT",
+    "version": "1.0.0",
+    "versionCode": 1,
+    "abi": "soundwave.media.v1",
+    "abiRevision": 1,
+    "minHostVersion": "1.0.0",
+    "file": "packages/org.soundwave.ext.jellyfin-1.0.0.vext",
+    "size": 17311,
+    "sha256": "fcf472a59101ebb0ccc295dfe66d2eb15e7c9a5a1e2529fba47019938dcdb9dc",
+    "icon": "icons/org.soundwave.ext.jellyfin.png",
+    "iconSha256": "aefc1b2a34c2c69710d24c556be8be22aa490ae700da073ed0b2a7d02ccf1665",
+    "permissions": {
+      "network": {
+        "hosts": [],
+        "userHosts": true,
+        "allowUserApprovedCertificates": true,
+        "localNetwork": true
+      },
+      "secrets": true,
+      "webAuth": null,
+      "bridge": {
+        "query": false
+      }
+    },
+    "contentRating": "general",
+    "languages": [
+      "en"
+    ],
+    "watch": {
+      "supported": true
+    },
+    "deprecated": false,
+    "replacedBy": null,
+    "releasedAt": "2026-11-30T05:41:28.015Z",
+    "changelog": "Initial community release."
+  },
+  {
+    "id": "org.soundwave.ext.plex",
+    "name": "Plex",
+    "description": "Browse, organize, and stream music from a Plex Media Server.",
+    "author": "Soundwave Community",
+    "homepage": "https://github.com/soundwave-community/extensions",
+    "license": "MIT",
+    "version": "1.0.0",
+    "versionCode": 1,
+    "abi": "soundwave.media.v1",
+    "abiRevision": 1,
+    "minHostVersion": "1.0.0",
+    "file": "packages/org.soundwave.ext.plex-1.0.0.vext",
+    "size": 20331,
+    "sha256": "6545aa4b2588e682a359c63e562f5bebbe2c210171875b5e30e81fa3d0d7191a",
+    "icon": "icons/org.soundwave.ext.plex.png",
+    "iconSha256": "a352e81fcca504fe8938602eff0195abf45904d7206ab701956c3dbba66d2087",
+    "permissions": {
+      "network": {
+        "hosts": [
+          "plex.tv",
+          "*.plex.tv",
+          "*.plex.direct"
+        ],
+        "userHosts": true,
+        "allowUserApprovedCertificates": true,
+        "localNetwork": true
+      },
+      "secrets": true,
+      "webAuth": null,
+      "bridge": {
+        "query": false
+      }
+    },
+    "contentRating": "general",
+    "languages": [
+      "en"
+    ],
+    "watch": {
+      "supported": true
+    },
+    "deprecated": false,
+    "replacedBy": null,
+    "releasedAt": "2026-11-30T05:41:28.021Z",
+    "changelog": "Initial community release."
+  },
+  {
+    "id": "org.soundwave.ext.spotify",
+    "name": "Spotify",
+    "description": "Browse your Spotify catalog, library, and playlists with cross-extension audio bridge support.",
+    "author": "Soundwave Community",
+    "homepage": "https://github.com/soundwave-community/extensions",
+    "license": "MIT",
+    "version": "1.1.0",
+    "versionCode": 2,
+    "abi": "soundwave.media.v1",
+    "abiRevision": 1,
+    "minHostVersion": "1.0.0",
+    "file": "packages/org.soundwave.ext.spotify-1.1.0.vext",
+    "size": 18863,
+    "sha256": "65d2925c756d3e8b0f8e777e8b1474d131cf6244232e46c596675da2d16acfb6",
+    "icon": "icons/org.soundwave.ext.spotify.png",
+    "iconSha256": "98d3f30bcc2193d723d20ae555a576b9b09658a00804615b1d345e59efbab60c",
+    "permissions": {
+      "network": {
+        "hosts": [
+          "accounts.spotify.com",
+          "api.spotify.com",
+          "i.scdn.co",
+          "*.scdn.co"
+        ],
+        "userHosts": false,
+        "allowUserApprovedCertificates": false,
+        "localNetwork": false
+      },
+      "secrets": true,
+      "webAuth": null,
+      "bridge": {
+        "query": true
+      }
+    },
+    "contentRating": "general",
+    "languages": [
+      "en"
+    ],
+    "watch": {
+      "supported": true
+    },
+    "deprecated": false,
+    "replacedBy": null,
+    "releasedAt": "2026-11-30T05:41:28.025Z",
+    "changelog": "Initial community release."
+  },
+  {
+    "id": "org.soundwave.ext.subsonic",
+    "name": "OpenSubsonic",
+    "description": "Browse, organize, and stream music from compatible self-hosted servers.",
+    "author": "Soundwave Community",
+    "homepage": "https://github.com/soundwave-community/extensions",
+    "license": "MIT",
+    "version": "1.0.0",
+    "versionCode": 1,
+    "abi": "soundwave.media.v1",
+    "abiRevision": 1,
+    "minHostVersion": "1.0.0",
+    "file": "packages/org.soundwave.ext.subsonic-1.0.0.vext",
+    "size": 15614,
+    "sha256": "54b9d9347cbe206e46dfae0d35d92bfa3dc48f597ef7b1116058577f6d61a784",
+    "icon": "icons/org.soundwave.ext.subsonic.png",
+    "iconSha256": "cce4158fb1df2c57fb2e35099455a69ab79d47dcfe1a0f57b326a62d3193a4d7",
+    "permissions": {
+      "network": {
+        "hosts": [],
+        "userHosts": true,
+        "allowUserApprovedCertificates": true,
+        "localNetwork": true
+      },
+      "secrets": true,
+      "webAuth": null,
+      "bridge": {
+        "query": false
+      }
+    },
+    "contentRating": "general",
+    "languages": [
+      "en"
+    ],
+    "watch": {
+      "supported": true
+    },
+    "deprecated": false,
+    "replacedBy": null,
+    "releasedAt": "2026-11-30T05:41:28.028Z",
+    "changelog": "Initial community release."
+  },
+  {
+    "id": "org.soundwave.ext.ytmusic",
+    "name": "YouTube Music",
+    "description": "Browse, search, organize playlists, and stream audio and music videos from YouTube Music.",
+    "author": "Soundwave Community",
+    "homepage": "https://github.com/soundwave-community/extensions",
+    "license": "MIT",
+    "version": "1.0.5",
+    "versionCode": 6,
+    "abi": "soundwave.media.v1",
+    "abiRevision": 1,
+    "minHostVersion": "1.0.0",
+    "file": "packages/org.soundwave.ext.ytmusic-1.0.5.vext",
+    "size": 32725,
+    "sha256": "2df474dd8fcccd25bb3a2cc3510e6cdddcd1807a5b224030a9d49816ada7374e",
+    "icon": "icons/org.soundwave.ext.ytmusic.png",
+    "iconSha256": "5c28b3eccea5f034a3780e24ef56b745280c6d779bcde269844182ba8239ac78",
+    "permissions": {
+      "network": {
+        "hosts": [
+          "music.youtube.com",
+          "www.youtube.com",
+          "youtubei.googleapis.com",
+          "*.googlevideo.com",
+          "*.ytimg.com",
+          "*.googleusercontent.com",
+          "accounts.google.com",
+          "lrclib.net"
+        ],
+        "userHosts": false,
+        "allowUserApprovedCertificates": false,
+        "localNetwork": false
+      },
+      "secrets": true,
+      "webAuth": {
+        "hosts": [
+          "accounts.google.com",
+          "*.youtube.com",
+          "music.youtube.com",
+          "*.google.com"
+        ]
+      },
+      "bridge": {
+        "query": false
+      }
+    },
+    "contentRating": "general",
+    "languages": [
+      "en"
+    ],
+    "watch": {
+      "supported": true
+    },
+    "deprecated": false,
+    "replacedBy": null,
+    "releasedAt": "2026-11-30T05:41:28.035Z",
+    "changelog": "Initial community release."
+  }
+]
