@@ -1,6 +1,6 @@
 const YTM_MANIFEST = {
   id: "org.soundwave.ext.ytmusic",
-  version: "1.0.4",
+  version: "1.0.5",
   abi: "soundwave.media.v1",
   abiRevision: 1
 };
@@ -759,50 +759,100 @@ function ytExtractContinuation(root) {
   return nodes[0]?.nextContinuationData?.continuation || null;
 }
 
-function ytParseShelves(root) {
-  const sections = [];
-  const chips = ytFindObjects(root, (o) => Boolean(o.chipCloudChipRenderer))
-    .map((o) => o.chipCloudChipRenderer)
-    .map((chip) => {
-      const title = ytRunsText(chip.text);
-      const browse = chip.navigationEndpoint?.browseEndpoint;
-      const params = browse?.params;
-      const browseId = browse?.browseId;
-      if (!title || (!params && !browseId)) return null;
-      const ref = params && (!browseId || browseId === "FEmusic_home")
-        ? `params:${params}`
-        : (params ? `browse:${browseId}|${params}` : `browse:${browseId}`);
-      return { type: "browse", browse: { ref, title } };
-    })
-    .filter(Boolean);
+function ytBrowseRef(endpoint) {
+  const browseId = endpoint?.browseId;
+  const params = endpoint?.params;
+  if (!params && !browseId) return null;
+  if (params && (!browseId || browseId === "FEmusic_home")) return `params:${params}`;
+  return params ? `browse:${browseId}|${params}` : `browse:${browseId}`;
+}
 
-  if (chips.length) {
-    sections.push({
-      id: "moods",
-      title: "Moods & Genres",
-      layout: "chips",
-      items: chips.slice(0, 50)
-    });
+function ytArgbToHex(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return undefined;
+  return `#${(n & 0xffffff).toString(16).padStart(6, "0")}`;
+}
+
+function ytParseNavigationButton(renderer) {
+  const title = ytRunsText(renderer?.buttonText);
+  const ref = ytBrowseRef(renderer?.clickCommand?.browseEndpoint);
+  if (!title || !ref) return null;
+  const color = ytArgbToHex(renderer?.solid?.leftStripeColor);
+  return { type: "browse", browse: color ? { ref, title, color } : { ref, title } };
+}
+
+function ytParseShelves(root, { includeChips = true } = {}) {
+  const sections = [];
+  if (includeChips) {
+    const chips = ytFindObjects(root, (o) => Boolean(o.chipCloudChipRenderer))
+      .map((o) => o.chipCloudChipRenderer)
+      .map((chip) => {
+        const title = ytRunsText(chip.text);
+        const ref = ytBrowseRef(chip.navigationEndpoint?.browseEndpoint);
+        if (!title || !ref) return null;
+        return { type: "browse", browse: { ref, title } };
+      })
+      .filter(Boolean);
+
+    if (chips.length) {
+      sections.push({
+        id: "moods",
+        title: "Moods & Genres",
+        layout: "chips",
+        items: chips.slice(0, 50),
+        more: { ref: "browse:FEmusic_moods_and_genres", title: "See all" }
+      });
+    }
   }
 
   const shelfContainers = ytFindObjects(
     root,
-    (o) => Boolean(o.musicCarouselShelfRenderer || o.musicImmersiveCarouselShelfRenderer || o.musicShelfRenderer)
+    (o) => Boolean(o.musicCarouselShelfRenderer || o.musicImmersiveCarouselShelfRenderer || o.musicShelfRenderer || o.gridRenderer)
   );
 
   let idx = 0;
   for (const holder of shelfContainers) {
+    if (holder.gridRenderer) {
+      const grid = holder.gridRenderer;
+      const title = ytRunsText(grid.header?.gridHeaderRenderer?.title) || `Section ${idx + 1}`;
+      const items = [];
+      let buttons = 0;
+      for (const entry of grid.items || []) {
+        let feedItem = null;
+        if (entry.musicNavigationButtonRenderer) {
+          feedItem = ytParseNavigationButton(entry.musicNavigationButtonRenderer);
+          if (feedItem) buttons += 1;
+        } else if (entry.musicTwoRowItemRenderer) {
+          feedItem = ytToFeedItem(ytParseTwoRowItem(entry.musicTwoRowItemRenderer));
+        } else if (entry.musicResponsiveListItemRenderer) {
+          feedItem = ytToFeedItem(ytParseListItem(entry.musicResponsiveListItemRenderer));
+        }
+        if (feedItem) items.push(feedItem);
+        if (items.length >= 100) break;
+      }
+      if (items.length) {
+        sections.push({
+          id: `grid-${idx++}`,
+          title,
+          layout: buttons === items.length ? "chips" : "grid",
+          items
+        });
+      }
+      if (sections.length >= 30) break;
+      continue;
+    }
+
     const shelf = holder.musicCarouselShelfRenderer || holder.musicImmersiveCarouselShelfRenderer || holder.musicShelfRenderer;
     const isList = Boolean(holder.musicShelfRenderer);
     const header = shelf.header?.musicCarouselShelfBasicHeaderRenderer || shelf.header?.musicImmersiveHeaderRenderer || shelf;
     const title = ytRunsText(header?.title) || `Section ${idx + 1}`;
     const subtitle = ytRunsText(header?.strapline) || undefined;
-    const moreEp = header?.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint;
-    const more = moreEp?.browseId
-      ? {
-          ref: moreEp.params ? `browse:${moreEp.browseId}|${moreEp.params}` : `browse:${moreEp.browseId}`,
-          title: ytRunsText(header?.moreContentButton?.buttonRenderer?.text) || "See all"
-        }
+    const moreEp =
+      header?.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint ||
+      (header?.title?.runs || []).find((run) => run.navigationEndpoint?.browseEndpoint)?.navigationEndpoint?.browseEndpoint;
+    const moreRef = ytBrowseRef(moreEp);
+    const more = moreRef
+      ? { ref: moreRef, title: ytRunsText(header?.moreContentButton?.buttonRenderer?.text) || "See all" }
       : undefined;
 
     const items = [];
@@ -811,23 +861,26 @@ function ytParseShelves(root) {
         ? ytParseTwoRowItem(entry.musicTwoRowItemRenderer)
         : entry.musicResponsiveListItemRenderer
           ? ytParseListItem(entry.musicResponsiveListItemRenderer)
-          : null;
-      const feedItem = ytToFeedItem(parsed);
+          : entry.musicNavigationButtonRenderer
+            ? ytParseNavigationButton(entry.musicNavigationButtonRenderer)
+            : null;
+      const feedItem = parsed?.type === "browse" && parsed.browse?.color ? parsed : ytToFeedItem(parsed);
       if (feedItem) items.push(feedItem);
       if (items.length >= 50) break;
     }
 
     if (items.length) {
+      const allButtons = items.every((i) => i.type === "browse" && !i.browse.artwork);
       sections.push({
         id: `shelf-${idx++}`,
         title,
         subtitle,
-        layout: isList ? "list" : (holder.musicImmersiveCarouselShelfRenderer ? "hero" : "carousel"),
+        layout: allButtons ? "chips" : isList ? "list" : (holder.musicImmersiveCarouselShelfRenderer ? "hero" : "carousel"),
         items,
         more
       });
     }
-    if (sections.length >= 20) break;
+    if (sections.length >= 30) break;
   }
 
   return { sections, nextCursor: ytExtractContinuation(root) };
@@ -1335,7 +1388,10 @@ export default {
   async getHomeFeed({ cursor = null } = {}, ctx) {
     const body = cursor ? { continuation: cursor } : { browseId: "FEmusic_home" };
     const data = await ytInnerTube("browse", body, { profileId: "WEB_REMIX" }, ctx);
-    const { sections, nextCursor } = ytParseShelves(data);
+    const { sections, nextCursor } = ytParseShelves(data, { includeChips: !cursor });
+    if (cursor) {
+      for (const section of sections) section.id = `${section.id}-${String(cursor).slice(-8)}`;
+    }
     return { sections, nextCursor, cache: { ttlSec: 180 } };
   },
 
@@ -1359,9 +1415,13 @@ export default {
       data?.header?.musicVisualHeaderRenderer ||
       data?.header?.musicDetailHeaderRenderer ||
       null;
-    const { sections, nextCursor } = ytParseShelves(data);
+    // Filter chips on a browse page just repeat the home chip row; drop them.
+    const { sections, nextCursor } = ytParseShelves(data, { includeChips: false });
+    if (cursor) {
+      for (const section of sections) section.id = `${section.id}-${String(cursor).slice(-8)}`;
+    }
     return {
-      title: ytRunsText(header?.title) || sections[0]?.title || "Browse",
+      title: ytRunsText(header?.title) || "",
       subtitle: ytRunsText(header?.subtitle) || null,
       header: { artwork: ytThumbnails(header?.thumbnail) || null },
       sections,
@@ -1477,9 +1537,9 @@ export default {
   },
 
   async getGenres({ page = {} } = {}, ctx) {
-    const data = await ytInnerTube("browse", { browseId: "FEmusic_home" }, { profileId: "WEB_REMIX" }, ctx);
-    const { sections } = ytParseShelves(data);
-    const chips = sections.find((s) => s.layout === "chips")?.items || [];
+    const data = await ytInnerTube("browse", { browseId: "FEmusic_moods_and_genres" }, { profileId: "WEB_REMIX" }, ctx);
+    const { sections } = ytParseShelves(data, { includeChips: false });
+    const chips = sections.filter((s) => s.layout === "chips").flatMap((s) => s.items);
     const genres = chips
       .filter((i) => i.type === "browse")
       .map((i) => ({ id: i.browse.ref, name: i.browse.title, artwork: null }));
@@ -1492,6 +1552,14 @@ export default {
     for (const section of browse.sections) {
       for (const item of section.items) {
         if (item.type === "track") tracks.push(item.track);
+      }
+    }
+    // Mood/genre category pages are mostly playlists: fall back to the first playlist's tracks.
+    if (!tracks.length && !page.cursor) {
+      const playlist = browse.sections.flatMap((s) => s.items).find((i) => i.type === "playlist")?.playlist;
+      if (playlist && typeof this.getPlaylist === "function") {
+        const detail = await this.getPlaylist({ id: playlist.id }, ctx).catch(() => null);
+        for (const entry of detail?.entries || []) if (entry?.track || entry?.id) tracks.push(entry.track || entry);
       }
     }
     return { items: tracks.slice(0, Math.min(100, page.limit || 50)), nextCursor: browse.nextCursor };

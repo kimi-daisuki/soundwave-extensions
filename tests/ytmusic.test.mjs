@@ -576,3 +576,46 @@ test("YouTube Music search reads results from per-item itemSectionRenderer layou
   assert.deepEqual(result.albums.items.map((a) => a.id), ["MPREb_rumours"]);
   assert.deepEqual(result.artists.items.map((a) => a.id), ["UCfleetwood"]);
 });
+
+test("YouTube Music parses the Moods & genres grid into colored browse chips", async () => {
+  const host = fixtureHost(async () => okJson({
+    header: { musicHeaderRenderer: { title: { runs: [{ text: "Moods & genres" }] } } },
+    contents: {
+      singleColumnBrowseResultsRenderer: {
+        tabs: [{
+          tabRenderer: {
+            content: {
+              sectionListRenderer: {
+                contents: [{
+                  gridRenderer: {
+                    header: { gridHeaderRenderer: { title: { runs: [{ text: "Genres" }] } } },
+                    items: [{
+                      musicNavigationButtonRenderer: {
+                        buttonText: { runs: [{ text: "Chill" }] },
+                        solid: { leftStripeColor: 4288988671 },
+                        clickCommand: { browseEndpoint: { browseId: "FEmusic_moods_and_genres_category", params: "abc" } }
+                      }
+                    }]
+                  }
+                }]
+              }
+            }
+          }
+        }]
+      }
+    }
+  }));
+  const api = await loadExtension("ytmusic", host);
+  const page = await api.getBrowsePage({ ref: "browse:FEmusic_moods_and_genres" });
+  assert.equal(page.title, "Moods & genres");
+  assert.equal(page.sections.length, 1);
+  assert.equal(page.sections[0].layout, "chips");
+  assert.equal(page.sections[0].title, "Genres");
+  assert.deepEqual(page.sections[0].items[0].browse, {
+    ref: "browse:FEmusic_moods_and_genres_category|abc",
+    title: "Chill",
+    color: "#a4c5ff"
+  });
+  const genres = await api.getGenres({});
+  assert.equal(genres.items[0].name, "Chill");
+});
